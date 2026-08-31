@@ -1,0 +1,73 @@
+// Sample android.bp for testing bp2cmake end-to-end.
+
+// Variable assignments are resolved by the parser's eval phase.
+common_cflags = [
+    "-Wall",
+    "-Werror",
+    "-Wextra",
+]
+
+cc_defaults {
+    name: "lib_defaults",
+    cflags: ["-fvisibility=hidden"],
+    cppflags: ["-std=c++17"],
+    export_include_dirs: ["include"],
+}
+
+cc_library_static {
+    name: "libfoo_static",
+    srcs: [
+        "src/foo.cpp",
+        "src/foo_util.c",
+    ],
+    exclude_src: ["src/foo_util.c"],
+    local_include_dirs: ["src"],
+    include_dirs: ["external/bar/include"],
+    cflags: common_cflags + ["-DBUILD_STATIC"],
+    static_libs: ["libbar_static"],
+    shared_libs: ["liblog"],
+    defaults: ["lib_defaults"],
+    enabled: true,
+}
+
+cc_library_shared {
+    name: "libfoo",
+    srcs: [
+        "src/foo.cpp",
+        "src/foo_util.c",
+    ],
+    export_include_dirs: ["include"],
+    cflags: common_cflags,
+    shared_libs: ["liblog", "libcutils"],
+    whole_static_libs: ["libbaz"],
+    defaults: ["lib_defaults"],
+    ldflags: ["-Wl,--no-undefined"],
+}
+
+cc_binary {
+    name: "foo_tool",
+    srcs: ["src/main.cpp"],
+    cflags: common_cflags,
+    static_libs: ["libfoo_static"],
+    include_dirs: ["include"],
+}
+
+cc_test {
+    name: "foo_test",
+    srcs: ["test/foo_test.cpp"],
+    cflags: ["-DUNIT_TEST"],
+    static_libs: ["libfoo_static"],
+}
+
+filegroup {
+    name: "foo_headers",
+    srcs: [
+        "include/foo.h",
+        "include/foo_util.h",
+    ],
+}
+
+cc_library_headers {
+    name: "libfoo_headers",
+    export_include_dirs: ["include"],
+}

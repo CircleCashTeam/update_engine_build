@@ -1,0 +1,6 @@
+.vscode
+
+__pycache__/
+build/
+generated_cmake/
+platform/

@@ -1,0 +1,25 @@
+// Edge-case test for bp2cmake.
+
+myvars = ["a.c", "b.c"]
+myvars += ["c.c"]
+header = `raw "string" with \backslash`
+
+cc_library_static {
+    name: "edge_lib",
+    srcs: myvars + ["d.c"],
+    cflags: ["-DFOO=\"bar\""],
+    include_dirs: select(os(), {
+        "linux": ["linux_inc"],
+        default: ["other_inc"],
+    }),
+    local_include_dirs: [
+        "x",
+        "y",
+    ],
+    count: -42,
+}
+
+cc_binary {
+    name: "edge_bin",
+    srcs: [header],
+}
