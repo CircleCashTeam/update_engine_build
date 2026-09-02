@@ -1,0 +1,45 @@
+diff --git a/absl/base/config.h b/absl/base/config.h
+index 0de5b8c..6fba40b 100644
+--- a/absl/base/config.h
++++ b/absl/base/config.h
+@@ -380,7 +380,7 @@ static_assert(ABSL_INTERNAL_INLINE_NAMESPACE_STR[0] != 'h' ||
+     defined(__myriad2__) || defined(__HAIKU__) || defined(__OpenBSD__) || \
+     defined(__NetBSD__) || defined(__QNX__) || defined(__VXWORKS__) ||    \
+     defined(__hexagon__) || defined(__XTENSA__) ||                        \
+-    defined(_WASI_EMULATED_MMAN)
++    defined(_WASI_EMULATED_MMAN) || defined(__CYGWIN__)
+ #define ABSL_HAVE_MMAP 1
+ #endif
+ 
+diff --git a/absl/base/internal/sysinfo.cc b/absl/base/internal/sysinfo.cc
+index a62dd31..18c9dc3 100644
+--- a/absl/base/internal/sysinfo.cc
++++ b/absl/base/internal/sysinfo.cc
+@@ -466,6 +466,14 @@ pid_t GetTID() {
+   return static_cast<pid_t>(zx_thread_self());
+ }
+ 
++#elif defined(__CYGWIN__)
++
++// Cygwin's `pthread_t` is a pointer type (not arithmetic), so the generic
++// fallback below would fail to compile. Use the pointer's address as TID.
++pid_t GetTID() {
++  return static_cast<pid_t>(reinterpret_cast<uintptr_t>(pthread_self()));
++}
++
+ #else
+ 
+ // Fallback implementation of `GetTID` using `pthread_self`.
+diff --git a/absl/base/policy_checks.h b/absl/base/policy_checks.h
+index f84944c..f68b712 100644
+--- a/absl/base/policy_checks.h
++++ b/absl/base/policy_checks.h
+@@ -38,7 +38,7 @@
+ // Operating System Check
+ // -----------------------------------------------------------------------------
+ 
+-#if defined(__CYGWIN__)
++#if defined(__CYGWIN__) && !defined(ABSL_ALLOW_CYGWIN)
+ #error "Cygwin is not supported."
+ #endif
+ 

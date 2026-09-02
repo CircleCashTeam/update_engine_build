@@ -1,0 +1,44 @@
+diff --git a/libselinux/src/procattr.c b/libselinux/src/procattr.c
+index b7a93a2..d9ffd14 100644
+--- a/libselinux/src/procattr.c
++++ b/libselinux/src/procattr.c
+@@ -39,7 +39,11 @@ static __thread char destructor_initialized;
+ 
+ static pid_t selinux_gettid(void)
+ {
+-#if HAVE_GETTID
++#if defined(__CYGWIN__)
++	/* Cygwin: no gettid() and no __NR_gettid raw syscall. pthread_self()
++	 * returns a unique per-thread id, good enough for the per-thread cache. */
++	return (pid_t)(unsigned long)pthread_self();
++#elif HAVE_GETTID
+ 	return gettid();
+ #else
+ 	return syscall(__NR_gettid);
+diff --git a/libselinux/src/selinux_internal.h b/libselinux/src/selinux_internal.h
+index e4d4b48..c16442c 100644
+--- a/libselinux/src/selinux_internal.h
++++ b/libselinux/src/selinux_internal.h
+@@ -18,6 +18,14 @@ extern int selinux_page_size ;
+ #pragma weak pthread_getspecific
+ 
+ /* Call handler iff the first call.  */
++#if defined(__CYGWIN__)
++/* Cygwin: pthread_once_t is a struct, so it cannot be compared with
++ * PTHREAD_ONCE_INIT. pthread_once() is always available, call it directly. */
++#define __selinux_once(ONCE_CONTROL, INIT_FUNCTION)	\
++	do {						\
++		pthread_once (&(ONCE_CONTROL), (INIT_FUNCTION));	\
++	} while (0)
++#else
+ #define __selinux_once(ONCE_CONTROL, INIT_FUNCTION)	\
+ 	do {						\
+ 		if (pthread_once != NULL)		\
+@@ -27,6 +35,7 @@ extern int selinux_page_size ;
+ 			(ONCE_CONTROL) = 2;		\
+ 		}					\
+ 	} while (0)
++#endif
+ 
+ /* Pthread key macros */
+ #define __selinux_key_create(KEY, DESTRUCTOR)			\

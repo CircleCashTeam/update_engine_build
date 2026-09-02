@@ -1,0 +1,15 @@
+diff --git a/lib/ext2fs/getsize.c b/lib/ext2fs/getsize.c
+index a028634..01c748e 100644
+--- a/lib/ext2fs/getsize.c
++++ b/lib/ext2fs/getsize.c
+@@ -63,7 +63,9 @@
+ #include "ext2_fs.h"
+ #include "ext2fs.h"
+ 
+-#if defined(__CYGWIN__) || defined (WIN32)
++/* Cygwin provides POSIX ioctl(BLKGETSIZE64)/lseek, so treat it as POSIX,
++ * not as Windows (Cygwin has no MSVCRT _get_osfhandle). */
++#if defined (WIN32)
+ #include "windows.h"
+ #include "winioctl.h"
+ 

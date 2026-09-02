@@ -1,0 +1,13 @@
+diff --git a/file.cpp b/file.cpp
+index c03d7e1..44239df 100644
+--- a/file.cpp
++++ b/file.cpp
+@@ -492,7 +492,7 @@ bool Realpath(const std::string& path, std::string* result) {
+ #endif
+ 
+ std::string GetExecutablePath() {
+-#if defined(__linux__)
++#if defined(__linux__) || defined(__CYGWIN__)
+   std::string path;
+   android::base::Readlink("/proc/self/exe", &path);
+   return path;

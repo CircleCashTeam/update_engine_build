@@ -1,0 +1,15 @@
+diff --git a/liblog/logger_write.cpp b/liblog/logger_write.cpp
+index 2e6b9e8..e4cf398 100644
+--- a/liblog/logger_write.cpp
++++ b/liblog/logger_write.cpp
+@@ -117,8 +117,8 @@ void __android_log_close() {
+ #endif
+ }
+ 
+-// BSD-based systems like Android/macOS have getprogname(). Others need us to provide one.
+-#if !defined(__APPLE__) && !defined(__BIONIC__)
++// BSD-based systems like Android/macOS/Cygwin have getprogname(). Others need us to provide one.
++#if !defined(__APPLE__) && !defined(__BIONIC__) && !defined(__CYGWIN__)
+ static const char* getprogname() {
+ #ifdef _WIN32
+   static bool first = true;

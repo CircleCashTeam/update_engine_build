@@ -1,0 +1,64 @@
+diff --git a/brillo/process.cc b/brillo/process.cc
+index 1fb33bf..a64c41e 100644
+--- a/brillo/process.cc
++++ b/brillo/process.cc
+@@ -216,6 +216,14 @@ bool ProcessImpl::Start() {
+     return false;
+   }
+ 
++#if defined(__CYGWIN__)
++  // Cygwin has no clone() / CLONE_NEWPID (Linux namespaces); use fork()+exec.
++  int pid = fork();
++  if (pid == 0) {
++    ExecChildProcess(argv.get());
++    _exit(kErrorExitStatus);
++  }
++#else
+   // 64K child stack size
+   constexpr size_t kStackSize = 64 * 1024;
+   // clone() expects a pointer which points to top most byte of the stack
+@@ -245,6 +253,7 @@ bool ProcessImpl::Start() {
+       stack,
+       flags,
+       &state);
++#endif
+ 
+   // Still executing inside the parent process with known child pid.
+   arguments_.clear();
+diff --git a/brillo/process_reaper.cc b/brillo/process_reaper.cc
+index 82e3f56..25b6b34 100644
+--- a/brillo/process_reaper.cc
++++ b/brillo/process_reaper.cc
+@@ -58,6 +58,24 @@ bool ProcessReaper::HandleSIGCHLD(
+   while (true) {
+     siginfo_t info;
+     info.si_pid = 0;
++#if defined(__CYGWIN__)
++    // Cygwin 3.0.6 has no waitid()/P_ALL/WEXITED; waitpid(-1, WNOHANG) is
++    // equivalent to reaping any terminated child.
++    int status = 0;
++    pid_t child = HANDLE_EINTR(waitpid(-1, &status, WNOHANG));
++    if (child == -1) {
++      if (errno != ECHILD) {
++        PLOG(ERROR) << "waitpid failed";
++      }
++      break;
++    }
++    if (child == 0) {
++      break;
++    }
++    info.si_pid = child;
++    info.si_status = status;
++    info.si_code = CLD_EXITED;
++#else
+     int rc = HANDLE_EINTR(waitid(P_ALL, 0, &info, WNOHANG | WEXITED));
+ 
+     if (rc == -1) {
+@@ -70,6 +88,7 @@ bool ProcessReaper::HandleSIGCHLD(
+     if (info.si_pid == 0) {
+       break;
+     }
++#endif
+ 
+     auto proc = watched_processes_.find(info.si_pid);
+     if (proc == watched_processes_.end()) {

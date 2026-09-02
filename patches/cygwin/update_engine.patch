@@ -1,0 +1,62 @@
+diff --git a/common/utils.cc b/common/utils.cc
+index d859618..3087d94 100644
+--- a/common/utils.cc
++++ b/common/utils.cc
+@@ -28,12 +28,19 @@
+ #include <string.h>
+ #include <sys/mount.h>
+ #include <sys/resource.h>
++#include <sys/ioctl.h>
+ #include <sys/sendfile.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
+ #include <time.h>
+ #include <unistd.h>
+ 
++#if defined(__CYGWIN__)
++// BLKGETSIZE64/BLKROGET/BLKROSET come from <linux/fs.h> on Linux; on Cygwin
++// use the cmake/headers stub.
++#include <linux/fs.h>
++#endif
++
+ #include <algorithm>
+ #include <filesystem>
+ #include <utility>
+@@ -708,6 +715,13 @@ bool MountFilesystem(const string& device,
+                      unsigned long mountflags,  // NOLINT(runtime/int)
+                      const string& type,
+                      const string& fs_mount_options) {
++#if defined(__CYGWIN__)
++  // Cygwin's mount(2) is the 3-argument POSIX interface (no fs type/flags/
++  // data), so Linux-style filesystem mounting is not supported.
++  LOG(ERROR) << "MountFilesystem is not supported on this platform";
++  errno = ENOSYS;
++  return false;
++#else
+   vector<const char*> fstypes;
+   if (type.empty()) {
+     fstypes = {"ext2", "ext3", "ext4", "erofs"};
+@@ -730,9 +744,15 @@ bool MountFilesystem(const string& device,
+     LOG(ERROR) << "Unable to mount " << device << " with any supported type";
+   }
+   return false;
++#endif
+ }
+ 
+ bool UnmountFilesystem(const string& mountpoint) {
++#if defined(__CYGWIN__)
++  LOG(ERROR) << "UnmountFilesystem is not supported on this platform";
++  errno = ENOSYS;
++  return false;
++#else
+   int num_retries = 1;
+   for (;; ++num_retries) {
+     if (umount(mountpoint.c_str()) == 0)
+@@ -752,6 +772,7 @@ bool UnmountFilesystem(const string& mountpoint) {
+     return false;
+   }
+   return true;
++#endif
+ }
+ 
+ bool IsMountpoint(const std::string& mountpoint) {

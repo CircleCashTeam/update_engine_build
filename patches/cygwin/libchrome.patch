@@ -1,0 +1,309 @@
+diff --git a/base/debug/stack_trace_posix.cc b/base/debug/stack_trace_posix.cc
+index f3f05da..84734a0 100644
+--- a/base/debug/stack_trace_posix.cc
++++ b/base/debug/stack_trace_posix.cc
+@@ -333,7 +333,9 @@ void StackDumpSignalHandler(int signal, siginfo_t* info, void* void_context) {
+ 
+   debug::StackTrace().Print();
+ 
+-#if defined(OS_LINUX)
++#if defined(OS_LINUX) && !defined(__CYGWIN__)
++// Cygwin's ucontext_t uses a Windows-style vregs[] array, not glibc's gregs[],
++// so skip the raw-register dump there (StackTrace().Print() above still works).
+ #if ARCH_CPU_X86_FAMILY
+   ucontext_t* context = reinterpret_cast<ucontext_t*>(void_context);
+   const struct {
+diff --git a/base/files/dir_reader_posix.h b/base/files/dir_reader_posix.h
+index 15fc744..ea01a71 100644
+--- a/base/files/dir_reader_posix.h
++++ b/base/files/dir_reader_posix.h
+@@ -17,7 +17,7 @@
+ // seems worse than falling back to enumerating all file descriptors so we will
+ // probably never implement this on the Mac.
+ 
+-#if defined(OS_LINUX) || defined(OS_ANDROID)
++#if (defined(OS_LINUX) || defined(OS_ANDROID)) && !defined(__CYGWIN__)
+ #include "base/files/dir_reader_linux.h"
+ #else
+ #include "base/files/dir_reader_fallback.h"
+@@ -25,7 +25,7 @@
+ 
+ namespace base {
+ 
+-#if defined(OS_LINUX) || defined(OS_ANDROID)
++#if (defined(OS_LINUX) || defined(OS_ANDROID)) && !defined(__CYGWIN__)
+ typedef DirReaderLinux DirReaderPosix;
+ #else
+ typedef DirReaderFallback DirReaderPosix;
+diff --git a/base/posix/safe_strerror.cc b/base/posix/safe_strerror.cc
+index aab8b87..55ea801 100644
+--- a/base/posix/safe_strerror.cc
++++ b/base/posix/safe_strerror.cc
+@@ -12,7 +12,7 @@
+ 
+ namespace base {
+ 
+-#if defined(__GLIBC__) || defined(OS_NACL)
++#if defined(__GLIBC__) || defined(OS_NACL) || defined(__CYGWIN__)
+ #define USE_HISTORICAL_STRERRO_R 1
+ // Post-L versions of bionic define the GNU-specific strerror_r if _GNU_SOURCE
+ // is defined, but the symbol is renamed to __gnu_strerror_r which only exists
+diff --git a/base/process/launch_posix.cc b/base/process/launch_posix.cc
+index 3fcb0b4..36a3e0a 100644
+--- a/base/process/launch_posix.cc
++++ b/base/process/launch_posix.cc
+@@ -45,7 +45,7 @@
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
+ 
+-#if defined(OS_LINUX) || defined(OS_AIX)
++#if (defined(OS_LINUX) || defined(OS_AIX)) && !defined(__CYGWIN__)
+ #include <sys/prctl.h>
+ #endif
+ 
+@@ -121,7 +121,7 @@ sigset_t SetSignalMask(const sigset_t& new_sigmask) {
+   return old_sigmask;
+ }
+ 
+-#if (!defined(OS_LINUX) && !defined(OS_AIX)) || \
++#if (!defined(OS_LINUX) && !defined(OS_AIX)) || defined(__CYGWIN__) || \
+     (!defined(__i386__) && !defined(__x86_64__) && !defined(__arm__))
+ void ResetChildSignalHandlersToDefaults() {
+   // The previous signal handlers are likely to be meaningless in the child's
+@@ -340,7 +340,7 @@ Process LaunchProcess(const std::vector<std::string>& argv,
+ 
+   pid_t pid;
+   base::TimeTicks before_fork = TimeTicks::Now();
+-#if defined(OS_LINUX) || defined(OS_AIX)
++#if (defined(OS_LINUX) || defined(OS_AIX)) && !defined(__CYGWIN__)
+   if (options.clone_flags) {
+     // Signal handling in this function assumes the creation of a new
+     // process, so we check that a thread is not being created by mistake
+@@ -477,7 +477,7 @@ Process LaunchProcess(const std::vector<std::string>& argv,
+ 
+     // Set NO_NEW_PRIVS by default. Since NO_NEW_PRIVS only exists in kernel
+     // 3.5+, do not check the return value of prctl here.
+-#if defined(OS_LINUX) || defined(OS_AIX)
++#if (defined(OS_LINUX) || defined(OS_AIX)) && !defined(__CYGWIN__)
+ #ifndef PR_SET_NO_NEW_PRIVS
+ #define PR_SET_NO_NEW_PRIVS 38
+ #endif
+@@ -691,7 +691,7 @@ bool GetAppOutputWithExitCode(const CommandLine& cl,
+ 
+ #endif  // !defined(OS_NACL_NONSFI)
+ 
+-#if defined(OS_LINUX) || defined(OS_NACL_NONSFI) || defined(OS_AIX)
++#if (defined(OS_LINUX) || defined(OS_NACL_NONSFI) || defined(OS_AIX)) && !defined(__CYGWIN__)
+ namespace {
+ 
+ // This function runs on the stack specified on the clone call. It uses longjmp
+@@ -760,6 +760,6 @@ pid_t ForkWithFlags(unsigned long flags, pid_t* ptid, pid_t* ctid) {
+ 
+   return 0;
+ }
+-#endif  // defined(OS_LINUX) || defined(OS_NACL_NONSFI)
++#endif  // (defined(OS_LINUX) || defined(OS_NACL_NONSFI) || defined(OS_AIX)) && !defined(__CYGWIN__)
+ 
+ }  // namespace base
+diff --git a/base/strings/utf_string_conversion_utils.cc b/base/strings/utf_string_conversion_utils.cc
+index f7682c1..aedce26 100644
+--- a/base/strings/utf_string_conversion_utils.cc
++++ b/base/strings/utf_string_conversion_utils.cc
+@@ -122,8 +122,9 @@ void PrepareForUTF8Output(const CHAR* src,
+ }
+ 
+ // Instantiate versions we know callers will need.
+-#if !defined(OS_WIN)
+-// wchar_t and char16 are the same thing on Windows.
++#if !defined(OS_WIN) && !defined(WCHAR_T_IS_UTF16)
++// wchar_t and char16 are the same thing on Windows (and 2-byte wchar_t
++// platforms like Cygwin, where string16 already covers wchar_t).
+ template void PrepareForUTF8Output(const wchar_t*, size_t, std::string*);
+ #endif
+ template void PrepareForUTF8Output(const char16*, size_t, std::string*);
+@@ -146,8 +147,9 @@ void PrepareForUTF16Or32Output(const char* src,
+ }
+ 
+ // Instantiate versions we know callers will need.
+-#if !defined(OS_WIN)
+-// std::wstring and string16 are the same thing on Windows.
++#if !defined(OS_WIN) && !defined(WCHAR_T_IS_UTF16)
++// std::wstring and string16 are the same thing on Windows (and on 2-byte
++// wchar_t platforms like Cygwin).
+ template void PrepareForUTF16Or32Output(const char*, size_t, std::wstring*);
+ #endif
+ template void PrepareForUTF16Or32Output(const char*, size_t, string16*);
+diff --git a/base/synchronization/lock_impl_posix.cc b/base/synchronization/lock_impl_posix.cc
+index 7571f68..56ca100 100644
+--- a/base/synchronization/lock_impl_posix.cc
++++ b/base/synchronization/lock_impl_posix.cc
+@@ -48,7 +48,8 @@ std::string SystemErrorCodeToString(int error_code) {
+ // Lock::PriorityInheritanceAvailable still must be checked as the code may
+ // compile but the underlying platform still may not correctly support priority
+ // inheritance locks.
+-#if defined(OS_NACL) || defined(OS_ANDROID) || defined(OS_FUCHSIA)
++#if defined(OS_NACL) || defined(OS_ANDROID) || defined(OS_FUCHSIA) || defined(__CYGWIN__)
++// Cygwin's pthread does not support priority-inheritance mutexes.
+ #define PRIORITY_INHERITANCE_LOCKS_POSSIBLE() 0
+ #else
+ #define PRIORITY_INHERITANCE_LOCKS_POSSIBLE() 1
+diff --git a/base/threading/platform_thread_linux.cc b/base/threading/platform_thread_linux.cc
+index 190aced..c7a622e 100644
+--- a/base/threading/platform_thread_linux.cc
++++ b/base/threading/platform_thread_linux.cc
+@@ -18,7 +18,9 @@
+ 
+ #if !defined(OS_NACL) && !defined(OS_AIX)
+ #include <pthread.h>
++#if !defined(__CYGWIN__)
+ #include <sys/prctl.h>
++#endif
+ #include <sys/resource.h>
+ #include <sys/time.h>
+ #include <sys/types.h>
+@@ -129,6 +131,7 @@ void PlatformThread::SetName(const std::string& name) {
+   ThreadIdNameManager::GetInstance()->SetName(name);
+ 
+ #if !defined(OS_NACL) && !defined(OS_AIX)
++#if !defined(__CYGWIN__)
+   // On linux we can get the thread names to show up in the debugger by setting
+   // the process name for the LWP.  We don't want to do this for the main
+   // thread because that would rename the process, causing tools like killall
+@@ -145,6 +148,7 @@ void PlatformThread::SetName(const std::string& name) {
+   // We expect EPERM failures in sandboxed processes, just ignore those.
+   if (err < 0 && errno != EPERM)
+     DPLOG(ERROR) << "prctl(PR_SET_NAME)";
++#endif  //  !defined(__CYGWIN__)
+ #endif  //  !defined(OS_NACL) && !defined(OS_AIX)
+ }
+ 
+diff --git a/base/threading/platform_thread_posix.cc b/base/threading/platform_thread_posix.cc
+index 2466b78..a416828 100644
+--- a/base/threading/platform_thread_posix.cc
++++ b/base/threading/platform_thread_posix.cc
+@@ -138,7 +138,8 @@ PlatformThreadId PlatformThread::CurrentId() {
+   // into the kernel.
+ #if defined(OS_MACOSX)
+   return pthread_mach_thread_np(pthread_self());
+-#elif defined(OS_LINUX)
++#elif defined(OS_LINUX) && !defined(__CYGWIN__)
++  // Cygwin has no raw gettid() syscall; fall through to pthread_self() below.
+   return syscall(__NR_gettid);
+ #elif defined(OS_ANDROID)
+   return gettid();
+diff --git a/base/threading/thread_local_storage.cc b/base/threading/thread_local_storage.cc
+index c9f8c62..c5fbe41 100644
+--- a/base/threading/thread_local_storage.cc
++++ b/base/threading/thread_local_storage.cc
+@@ -66,8 +66,14 @@ namespace {
+ // Chromium consumers.
+ 
+ // g_native_tls_key is the one native TLS that we use. It stores our table.
++#if defined(__CYGWIN__)
++// Cygwin's pthread key is a pointer, so a machine-word atomic is required.
++base::subtle::AtomicWord g_native_tls_key =
++    PlatformThreadLocalStorage::TLS_KEY_OUT_OF_INDEXES;
++#else
+ base::subtle::Atomic32 g_native_tls_key =
+     PlatformThreadLocalStorage::TLS_KEY_OUT_OF_INDEXES;
++#endif
+ 
+ // The OS TLS slot has three states:
+ //   * kUninitialized: Any call to Slot::Get()/Set() will create the base
+diff --git a/base/threading/thread_local_storage.h b/base/threading/thread_local_storage.h
+index d6b62c1..84ac46a 100644
+--- a/base/threading/thread_local_storage.h
++++ b/base/threading/thread_local_storage.h
+@@ -55,7 +55,14 @@ class BASE_EXPORT PlatformThreadLocalStorage {
+   typedef unsigned long TLSKey;
+   enum : unsigned { TLS_KEY_OUT_OF_INDEXES = TLS_OUT_OF_INDEXES };
+ #elif defined(OS_POSIX) || defined(OS_FUCHSIA)
++#if defined(__CYGWIN__)
++  // Cygwin's pthread_key_t is a pointer (__pthread_key_t*). libchrome's TLS
++  // code stores the key in a machine-word atomic, so keep it as an integer of
++  // pointer width and convert when calling the pthread API.
++  typedef intptr_t TLSKey;
++#else
+   typedef pthread_key_t TLSKey;
++#endif
+   // The following is a "reserved key" which is used in our generic Chromium
+   // ThreadLocalStorage implementation.  We expect that an OS will not return
+   // such a key, but if it is returned (i.e., the OS tries to allocate it) we
+@@ -80,7 +87,11 @@ class BASE_EXPORT PlatformThreadLocalStorage {
+ #if defined(OS_WIN)
+     return TlsGetValue(key);
+ #elif defined(OS_POSIX) || defined(OS_FUCHSIA)
++#if defined(__CYGWIN__)
++    return pthread_getspecific(reinterpret_cast<pthread_key_t>(key));
++#else
+     return pthread_getspecific(key);
++#endif
+ #endif
+   }
+ 
+diff --git a/base/threading/thread_local_storage_posix.cc b/base/threading/thread_local_storage_posix.cc
+index 89edeee..c7aa52d 100644
+--- a/base/threading/thread_local_storage_posix.cc
++++ b/base/threading/thread_local_storage_posix.cc
+@@ -11,17 +11,34 @@ namespace base {
+ namespace internal {
+ 
+ bool PlatformThreadLocalStorage::AllocTLS(TLSKey* key) {
++#if defined(__CYGWIN__)
++  pthread_key_t k;
++  if (pthread_key_create(&k,
++      base::internal::PlatformThreadLocalStorage::OnThreadExit) != 0)
++    return false;
++  *key = reinterpret_cast<intptr_t>(k);
++  return true;
++#else
+   return !pthread_key_create(key,
+       base::internal::PlatformThreadLocalStorage::OnThreadExit);
++#endif
+ }
+ 
+ void PlatformThreadLocalStorage::FreeTLS(TLSKey key) {
++#if defined(__CYGWIN__)
++  int ret = pthread_key_delete(reinterpret_cast<pthread_key_t>(key));
++#else
+   int ret = pthread_key_delete(key);
++#endif
+   DCHECK_EQ(ret, 0);
+ }
+ 
+ void PlatformThreadLocalStorage::SetTLSValue(TLSKey key, void* value) {
++#if defined(__CYGWIN__)
++  int ret = pthread_setspecific(reinterpret_cast<pthread_key_t>(key), value);
++#else
+   int ret = pthread_setspecific(key, value);
++#endif
+   DCHECK_EQ(ret, 0);
+ }
+ 
+diff --git a/build/build_config.h b/build/build_config.h
+index 4dbc69d..7bb2720 100644
+--- a/build/build_config.h
++++ b/build/build_config.h
+@@ -88,6 +88,22 @@
+ // we really are using glibc, not uClibc pretending to be glibc
+ #define LIBC_GLIBC 1
+ #endif
++#elif defined(__CYGWIN__)
++// Cygwin provides a glibc-like POSIX environment (x86_64-pc-cygwin).
++#define OS_LINUX 1
++#include <unistd.h>
++#define LIBC_GLIBC 1
++// Cygwin's newlib libc does NOT provide the glibc 64-bit file API symbols
++// (stat64/off64_t/lseek64/fstat64/pwrite64/...). Its off_t is already 64-bit,
++// so map those symbols onto the plain versions.
++#define off64_t    off_t
++#define stat64     stat
++#define fstat64    fstat
++#define lstat64    lstat
++#define lseek64    lseek
++#define pread64    pread
++#define pwrite64   pwrite
++#define ftruncate64 ftruncate
+ #elif defined(_WIN32)
+ #define OS_WIN 1
+ #elif defined(__Fuchsia__)

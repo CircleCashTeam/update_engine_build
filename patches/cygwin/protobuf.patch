@@ -1,0 +1,31 @@
+diff --git a/src/google/protobuf/port_def.inc b/src/google/protobuf/port_def.inc
+index 4a2f6e8..0f74940 100644
+--- a/src/google/protobuf/port_def.inc
++++ b/src/google/protobuf/port_def.inc
+@@ -611,7 +611,7 @@ static_assert(PROTOBUF_ABSL_MIN(20230125, 3),
+ #endif
+ #if defined(__GNUC__) && defined(__clang__) && !defined(__APPLE__) && \
+     !defined(_MSC_VER) && !defined(_WIN32) && !defined(__wasm__) &&   \
+-    !defined(__EMSCRIPTEN__)
++    !defined(__EMSCRIPTEN__) && !defined(__CYGWIN__)
+ #define PROTOBUF_DESCRIPTOR_WEAK_MESSAGES_ALLOWED
+ #endif
+ 
+diff --git a/upb/port/def.inc b/upb/port/def.inc
+index cd1eed6..e8e00be 100644
+--- a/upb/port/def.inc
++++ b/upb/port/def.inc
+@@ -338,7 +338,12 @@ Error, UINTPTR_MAX is undefined
+ // Android uses a custom libc that does not implement all of posix, but it has
+ // had sigsetjmp/siglongjmp forever on arm and since API 12 on x86. Apple has
+ // sigsetjmp, but does not define the posix feature test macro.
+-#if defined(__APPLE__) || defined(_POSIX_C_SOURCE) || defined(__ANDROID__)
++#if defined(__CYGWIN__)
++// Cygwin's sigjmp_buf is a different (larger) type than jmp_buf, so
++// sigsetjmp/siglongjmp cannot be applied to upb's `jmp_buf` member.
++#define UPB_SETJMP(buf) setjmp(buf)
++#define UPB_LONGJMP(buf, val) longjmp(buf, val)
++#elif defined(__APPLE__) || defined(_POSIX_C_SOURCE) || defined(__ANDROID__)
+ // avoid setting/restoring signal mask, which involves costly syscalls
+ #define UPB_SETJMP(buf) sigsetjmp(buf, 0)
+ #define UPB_LONGJMP(buf, val) siglongjmp(buf, val)
