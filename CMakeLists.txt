@@ -224,26 +224,4 @@ target_include_directories(map_file_generator PRIVATE
 target_include_directories(libpayload_generator PRIVATE
     "platform/system/extras/libfec/include")
 
-# Cygwin 下不能用 -static（静态链接 libcygwin 的启动/TLS 初始化在 wine 下崩溃，
-# 程序无法进入 main）；改用 -static-libgcc -static-libstdc++（libcygwin1 保持动态）
-if(CMAKE_SYSTEM_NAME STREQUAL "Cygwin")
-    target_link_options(delta_generator PRIVATE -static-libgcc -static-libstdc++)
-else()
-    target_link_options(delta_generator PRIVATE -static)
-endif()
-
-# 链接后 strip：去掉调试信息与符号表，大幅减小最终产物体积
-# （delta_generator 编译选项含 -g3，会产生大量 debug info）
-# 注：CMake 认为 Cygwin 可执行文件无后缀，而 lld 对 x86_64-pc-cygwin 目标自动补
-# .exe，导致 $<TARGET_FILE:> 展开成不带 .exe 的路径、strip 找不到文件。Cygwin 下
-# 显式用带 .exe 的路径。
-if(CMAKE_SYSTEM_NAME STREQUAL "Cygwin")
-    set(DELTA_GEN_STRIP_TARGET "${CMAKE_BINARY_DIR}/delta_generator.exe")
-else()
-    set(DELTA_GEN_STRIP_TARGET "$<TARGET_FILE:delta_generator>")
-endif()
-add_custom_command(TARGET delta_generator POST_BUILD
-    COMMAND "${CMAKE_STRIP}" --strip-all --strip-debug
-        "${DELTA_GEN_STRIP_TARGET}"
-    COMMENT "Stripping delta_generator (reduce size)"
-)
+set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static")

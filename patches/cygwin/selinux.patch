@@ -16,11 +16,25 @@ index b7a93a2..d9ffd14 100644
  #else
  	return syscall(__NR_gettid);
 diff --git a/libselinux/src/selinux_internal.h b/libselinux/src/selinux_internal.h
-index e4d4b48..c16442c 100644
+index e4d4b48..4f43db4 100644
 --- a/libselinux/src/selinux_internal.h
 +++ b/libselinux/src/selinux_internal.h
-@@ -18,6 +18,14 @@ extern int selinux_page_size ;
+@@ -11,13 +11,28 @@ extern int require_seusers ;
+ extern int selinux_page_size ;
+ 
+ /* Make pthread_once optional */
++#if !defined(__CYGWIN__)
++/* Cygwin: pthread_* symbols are provided by cygwin1.dll and are always
++ * available. Declaring them weak here (an ELF trick to allow running without
++ * -lpthread) makes lld skip creating the DLL import for pthread_mutex_lock/
++ * pthread_mutex_unlock, which breaks libc++abi's __cxa_guard_acquire() at
++ * startup (segfault). Keep them strong on Cygwin instead. */
+ #pragma weak pthread_once
+ #pragma weak pthread_key_create
+ #pragma weak pthread_key_delete
+ #pragma weak pthread_setspecific
  #pragma weak pthread_getspecific
++#endif
  
  /* Call handler iff the first call.  */
 +#if defined(__CYGWIN__)
@@ -34,7 +48,7 @@ index e4d4b48..c16442c 100644
  #define __selinux_once(ONCE_CONTROL, INIT_FUNCTION)	\
  	do {						\
  		if (pthread_once != NULL)		\
-@@ -27,6 +35,7 @@ extern int selinux_page_size ;
+@@ -27,6 +42,7 @@ extern int selinux_page_size ;
  			(ONCE_CONTROL) = 2;		\
  		}					\
  	} while (0)
@@ -42,3 +56,31 @@ index e4d4b48..c16442c 100644
  
  /* Pthread key macros */
  #define __selinux_key_create(KEY, DESTRUCTOR)			\
+@@ -49,10 +65,12 @@ extern int selinux_page_size ;
+ 
+ /* selabel_lookup() is only thread safe if we're compiled with pthreads */
+ 
++#if !defined(__CYGWIN__)
+ #pragma weak pthread_mutex_init
+ #pragma weak pthread_mutex_destroy
+ #pragma weak pthread_mutex_lock
+ #pragma weak pthread_mutex_unlock
++#endif
+ 
+ #define __pthread_mutex_init(LOCK, ATTR) 			\
+ 	do {							\
+@@ -78,12 +96,14 @@ extern int selinux_page_size ;
+ 			pthread_mutex_unlock(LOCK);		\
+ 	} while (0)
+ 
++#if !defined(__CYGWIN__)
+ #pragma weak pthread_create
+ #pragma weak pthread_join
+ #pragma weak pthread_cond_init
+ #pragma weak pthread_cond_signal
+ #pragma weak pthread_cond_destroy
+ #pragma weak pthread_cond_wait
++#endif
+ 
+ /* check if all functions needed to do parallel operations are available */
+ #define __pthread_supported (					\
