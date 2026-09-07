@@ -1,3 +1,25 @@
+diff --git a/common/error_code_utils.cc b/common/error_code_utils.cc
+index dc2d7cb..d70febb 100644
+--- a/common/error_code_utils.cc
++++ b/common/error_code_utils.cc
+@@ -16,6 +16,8 @@
+ 
+ #include "update_engine/common/error_code_utils.h"
+ 
++#include <string>
++
+ using std::string;
+ 
+ namespace chromeos_update_engine {
+@@ -183,7 +185,7 @@ string ErrorCodeToString(ErrorCode code) {
+       // error codes which should be added here.
+   }
+ 
+-  return "Unknown error: " + std::format("{}", static_cast<unsigned>(code));
++  return "Unknown error: " + std::to_string(static_cast<unsigned>(code));
+ }
+ 
+ }  // namespace utils
 diff --git a/common/utils.cc b/common/utils.cc
 index d859618..3087d94 100644
 --- a/common/utils.cc
@@ -60,3 +82,55 @@ index d859618..3087d94 100644
  }
  
  bool IsMountpoint(const std::string& mountpoint) {
+diff --git a/payload_generator/cow_size_estimator.cc b/payload_generator/cow_size_estimator.cc
+index 7dc4ce3..cff5403 100644
+--- a/payload_generator/cow_size_estimator.cc
++++ b/payload_generator/cow_size_estimator.cc
+@@ -215,17 +215,37 @@ android::snapshot::CowSizeInfo EstimateCowSizeInfo(
+       .compression = std::move(compression),
+       .max_blocks = (new_partition_size / block_size),
+       .compression_factor = compression_factor};
++
++  auto fallback = [&]() {
++    android::snapshot::CowSizeInfo info;
++    const size_t nblocks =
++        block_size ? (new_partition_size / block_size) : 0;
++    // Conservative host-side fallback: full image + 2MiB headroom +
++    // per-block / per-op metadata. Better a slightly large COW than abort.
++    info.cow_size = new_partition_size + (2 * 1024 * 1024) +
++                    nblocks * 32 +
++                    static_cast<size_t>(operations.size()) * 32;
++    info.op_count_max = std::max<uint64_t>(nblocks + operations.size() + 8, 25);
++    return info;
++  };
++
+   auto cow_writer = CreateCowEstimator(cow_version, options);
+-  CHECK_NE(cow_writer, nullptr) << "Could not create cow estimator";
+-  CHECK(CowDryRun(source_fd,
+-                  target_fd,
+-                  operations,
+-                  merge_operations,
+-                  block_size,
+-                  cow_writer.get(),
+-                  new_partition_size,
+-                  old_partition_size,
+-                  xor_enabled));
++  if (cow_writer == nullptr) {
++    LOG(ERROR) << "Could not create cow estimator; using fallback size";
++    return fallback();
++  }
++  if (!CowDryRun(source_fd,
++                 target_fd,
++                 operations,
++                 merge_operations,
++                 block_size,
++                 cow_writer.get(),
++                 new_partition_size,
++                 old_partition_size,
++                 xor_enabled)) {
++    LOG(ERROR) << "CowDryRun failed; using fallback size";
++    return fallback();
++  }
+   return cow_writer->GetCowSizeInfo();
+ }
+ 

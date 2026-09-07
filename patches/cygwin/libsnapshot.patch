@@ -1,0 +1,93 @@
+diff --git a/libsnapshot/libsnapshot_cow/writer_base.cpp b/libsnapshot/libsnapshot_cow/writer_base.cpp
+index ed87d3b..ecc09a3 100644
+--- a/libsnapshot/libsnapshot_cow/writer_base.cpp
++++ b/libsnapshot/libsnapshot_cow/writer_base.cpp
+@@ -57,13 +57,19 @@ CowWriterBase::CowWriterBase(const CowOptions& options, unique_fd&& fd)
+ 
+ bool CowWriterBase::InitFd() {
+     if (fd_.get() < 0) {
++        is_dev_null_ = true;
++#if defined(__CYGWIN__)
++        // Cygwin /dev/null is a non-seekable char device. lseek/pwrite on it
++        // fail (or abort), so the estimator must never touch a real fd.
++        return true;
++#else
+         fd_.reset(open("/dev/null", O_RDWR | O_CLOEXEC));
+         if (fd_ < 0) {
+             PLOG(ERROR) << "open /dev/null failed";
+             return false;
+         }
+-        is_dev_null_ = true;
+         return true;
++#endif
+     }
+ 
+     struct stat stat{};
+diff --git a/libsnapshot/libsnapshot_cow/writer_v2.cpp b/libsnapshot/libsnapshot_cow/writer_v2.cpp
+index ef357b6..4b25626 100644
+--- a/libsnapshot/libsnapshot_cow/writer_v2.cpp
++++ b/libsnapshot/libsnapshot_cow/writer_v2.cpp
+@@ -231,6 +231,15 @@ bool CowWriterV2::OpenForWrite() {
+         return false;
+     }
+ 
++    if (IsEstimating()) {
++        if (options_.scratch_space) {
++            header_.buffer_size = BUFFER_REGION_DEFAULT_SIZE;
++        }
++        InitPos();
++        InitBatchWrites();
++        return true;
++    }
++
+     if (lseek(fd_.get(), 0, SEEK_SET) < 0) {
+         PLOG(ERROR) << "lseek failed";
+         return false;
+@@ -502,6 +511,9 @@ bool CowWriterV2::EmitClusterIfNeeded() {
+ }
+ 
+ bool CowWriterV2::Finalize() {
++    if (IsEstimating()) {
++        return true;
++    }
+     if (!FlushCluster()) {
+         LOG(ERROR) << "Finalize: FlushCluster() failed";
+         return false;
+@@ -635,6 +647,10 @@ bool CowWriterV2::FlushCluster() {
+ }
+ 
+ bool CowWriterV2::WriteOperation(const CowOperationV2& op, const void* data, size_t size) {
++    if (IsEstimating()) {
++        AddOperation(op);
++        return EmitClusterIfNeeded();
++    }
+     if (!EnsureSpaceAvailable(next_op_pos_ + sizeof(op)) ||
+         !EnsureSpaceAvailable(next_data_pos_ + size)) {
+         return false;
+diff --git a/libsnapshot/libsnapshot_cow/writer_v3.cpp b/libsnapshot/libsnapshot_cow/writer_v3.cpp
+index 4585a15..cba722e 100644
+--- a/libsnapshot/libsnapshot_cow/writer_v3.cpp
++++ b/libsnapshot/libsnapshot_cow/writer_v3.cpp
+@@ -224,6 +224,12 @@ bool CowWriterV3::OpenForWrite() {
+         return false;
+     }
+ 
++    if (IsEstimating()) {
++        resume_points_ = std::make_shared<std::vector<ResumePoint>>();
++        next_data_pos_ = GetDataOffset(header_);
++        return true;
++    }
++
+     if (lseek(fd_.get(), 0, SEEK_SET) < 0) {
+         PLOG(ERROR) << "lseek failed";
+         return false;
+@@ -739,6 +745,9 @@ bool CowWriterV3::Finalize() {
+     if (!FlushCacheOps()) {
+         return false;
+     }
++    if (IsEstimating()) {
++        return true;
++    }
+     if (!android::base::WriteFullyAtOffset(fd_, &header_, header_.prefix.header_size, 0)) {
+         return false;
+     }

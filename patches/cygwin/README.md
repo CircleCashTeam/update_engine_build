@@ -32,6 +32,7 @@ git -C platform/external/libevent   apply patches/cygwin/libevent.patch
 git -C platform/external/libbrillo  apply patches/cygwin/libbrillo.patch
 git -C platform/external/selinux    apply patches/cygwin/selinux.patch
 git -C platform/system/update_engine apply patches/cygwin/update_engine.patch
+git -C platform/system/fs/fs_mgr    apply patches/cygwin/libsnapshot.patch
 git -C platform/external/protobuf   apply patches/cygwin/protobuf.patch
 git -C platform/system/libbase      apply patches/cygwin/libbase.patch
 git -C platform/system/logging      apply patches/cygwin/liblog.patch

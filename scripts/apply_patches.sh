@@ -32,6 +32,7 @@ declare -A REPOS=(
   [libbase]=platform/system/libbase
   [liblog]=platform/system/logging
   [update_engine]=platform/system/update_engine
+  [libsnapshot]=platform/system/fs/fs_mgr
 )
 
 MODE="apply"   # apply | reverse | check
